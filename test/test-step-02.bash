@@ -138,9 +138,17 @@ set_pdf_image_case() {
 
 expect_step_pdf_failure() {
     image_case="$1"
-    if SKIP_DOCKER_BUILD=1 \
-        ../enki --keep-data --data-dir "$BOOK_DIR" --command step-pdf --repo 'philschatz/tiny-book' --ref long-lived-branch-for-testing-with-#-char; then
+    local pdf_output
+    if pdf_output="$(SKIP_DOCKER_BUILD=1 \
+        ../enki --keep-data --data-dir "$BOOK_DIR" --command step-pdf --repo 'philschatz/tiny-book' --ref long-lived-branch-for-testing-with-#-char 2>&1)"; then
+        printf '%s\n' "$pdf_output"
         echo "Expected step-pdf to fail for the $image_case image case"
+        exit 1
+    fi
+    printf '%s\n' "$pdf_output"
+    if [[ "$image_case" == missing && "$pdf_output" != *"Image dropped: ../resources/check-images-test-missing-8e7c1f.png"* ]] ||
+        [[ "$image_case" == zero-size && "$pdf_output" != *"Zero-size box on page "*": $valid_image_src"* ]]; then
+        echo "Expected the image checker diagnostic for the $image_case image case"
         exit 1
     fi
 }
