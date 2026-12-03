@@ -270,6 +270,11 @@ class TestOut:
             assert data["artifact_urls"] == result
             return {"id": id}
 
+        # Reporting SUCCEEDED looks up the current status first. Not aborted.
+        monkeypatch.setattr(
+            "corgi_concourse_resource.out.get_job",
+            lambda api_root, id: {"id": id, "status": {"id": 3}},
+        )
         monkeypatch.setattr(
             "corgi_concourse_resource.out.update_job", test_data
         )
