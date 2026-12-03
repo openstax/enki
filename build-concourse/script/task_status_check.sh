@@ -1,14 +1,21 @@
 #!/bin/bash
-job_id=$(cat "$RESOURCE/id")
+# Polls the Corgi API and exits nonzero if the job should be torpedoed (aborted, unknown status, or Corgi unreachable).
+# Runs in the background of run_corgi_task.bash, in the same container as the build. See WORKER_STARVATION.md.
+job_id=${CORGI_JOB_ID:?CORGI_JOB_ID is not set}
+response_file=$(mktemp)
+status_code_file=$(mktemp)
 subsequent_failures=0
 while true; do
-    curl -w "%{http_code}" -o response "$CORGI_API_URL/jobs/$job_id" > status_code
+    # A failed request (timeout, connection error) must reach the retry logic below, not trip `set -e`
+    curl --max-time 10 -w "%{http_code}" -o "$response_file" "$CORGI_API_URL/jobs/$job_id" > "$status_code_file" || true
     timestamp=$(date '+%H:%M:%S')
-    status_code="$(cat status_code)"
+    status_code="$(cat "$status_code_file")"
     if [[ "$status_code" = "200" ]]; then
         subsequent_failures=0
-        current_job_status_id=$(jq -r '.status.id' response)
+        current_job_status_id=$(jq -r '.status.id' "$response_file")
         shopt -s extglob
+        # The state lists are intentionally extglob patterns, e.g. @(1|2|3)
+        # shellcheck disable=SC2254
         case "$current_job_status_id" in
         $PROCESSING_STATES)
             echo "$timestamp | Pipeline running, no intervention needed"

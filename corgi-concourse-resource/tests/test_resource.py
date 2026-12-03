@@ -270,8 +270,73 @@ class TestOut:
             assert data["artifact_urls"] == result
             return {"id": id}
 
+        # Reporting SUCCEEDED looks up the current status first. Not aborted.
+        monkeypatch.setattr(
+            "corgi_concourse_resource.out.get_job",
+            lambda api_root, id: {"id": id, "status": {"id": 3}},
+        )
         monkeypatch.setattr(
             "corgi_concourse_resource.out.update_job", test_data
         )
 
         assert out.out(src_path, in_stream) == {"version": {"id": "1"}}
+
+
+class TestOutAbortedJob:
+    def _run(self, monkeypatch, status_id, current_status, lookup_fails=False):
+        src_path = tempfile.mkdtemp()
+        write_file(os.path.join(src_path, "id"), "1")
+        payload = make_input(None)
+        payload["source"]["github_token"] = "github-token"
+        del payload["version"]
+        payload["params"] = {"id": "id", "status_id": status_id}
+
+        calls = {"lookups": 0, "updates": 0}
+
+        def fake_get_job(api_root, id):
+            calls["lookups"] += 1
+            if lookup_fails:
+                raise RuntimeError("corgi is down")
+            return {"id": id, "status": {"id": current_status}}
+
+        def fake_update_job(api_root, id, data, github_token=None):
+            calls["updates"] += 1
+            return {"id": id}
+
+        monkeypatch.setattr(
+            "corgi_concourse_resource.out.get_job", fake_get_job
+        )
+        monkeypatch.setattr(
+            "corgi_concourse_resource.out.update_job", fake_update_job
+        )
+        result = out.out(src_path, make_stream(payload))
+        return result, calls
+
+    @pytest.mark.parametrize("status_id", [4, 5])
+    def test_terminal_status_does_not_overwrite_aborted(
+        self, monkeypatch, status_id
+    ):
+        result, calls = self._run(monkeypatch, status_id, 6)
+        assert result == {"version": {"id": "1"}}
+        assert calls == {"lookups": 1, "updates": 0}
+
+    @pytest.mark.parametrize("status_id", [4, 5])
+    def test_terminal_status_is_reported_when_not_aborted(
+        self, monkeypatch, status_id
+    ):
+        _, calls = self._run(monkeypatch, status_id, 3)
+        assert calls == {"lookups": 1, "updates": 1}
+
+    @pytest.mark.parametrize("status_id", [4, 5])
+    def test_terminal_status_is_reported_when_the_lookup_fails(
+        self, monkeypatch, status_id
+    ):
+        _, calls = self._run(monkeypatch, status_id, 6, lookup_fails=True)
+        assert calls == {"lookups": 1, "updates": 1}
+
+    @pytest.mark.parametrize("status_id", [2, 3, 6])
+    def test_other_statuses_are_reported_without_a_lookup(
+        self, monkeypatch, status_id
+    ):
+        _, calls = self._run(monkeypatch, status_id, 6)
+        assert calls == {"lookups": 0, "updates": 1}

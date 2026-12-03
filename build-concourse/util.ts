@@ -5,7 +5,6 @@ import { Step } from './step-definitions'
 const buildLogRetentionDays = 14
 const genericErrorMessage = 'Error occurred in Concourse. See logs for details.'
 const genericAbortMessage = 'Job was aborted.'
-const s3UploadFailMessage = 'Error occurred upload to S3.'
 
 export enum JobType {
     PDF = 1,
@@ -34,13 +33,6 @@ export type DockerDetails = {
     username?: string
     password?: string
     corgiApiUrl?: string
-}
-
-type TaskArgs = {
-    resource: string
-    processingStates: Status[]
-    completedStates: Status[]
-    abortedStates: Status[]
 }
 
 export type Pipeline = any
@@ -210,49 +202,36 @@ export const reportToSlack = (resource: RESOURCES) => {
     }
 }
 
-const taskStatusCheck = (env: KeyValue, taskArgs: TaskArgs) => {
-    const { resource, processingStates, completedStates, abortedStates } = taskArgs
+const toBashCaseMatch = (list: Status[]) => `@(${list.join('|')})`
 
-    const toBashCaseMatch = (list: Status[]) => {
-        return `@(${list.join('|')})`
-    }
-
-    const myEnv = {
-        RESOURCE: expect(resource),
-        CORGI_API_URL: true,
-        PROCESSING_STATES: toBashCaseMatch(processingStates),
-        COMPLETED_STATES: toBashCaseMatch(completedStates),
-        ABORTED_STATES: toBashCaseMatch(abortedStates)
-    }
-    return toConcourseTask(env, 'status-check', [resource], [IO.COMMON_LOG], myEnv, readScript('script/task_status_check.sh'))
+// Environment for the Corgi status monitor (script/task_status_check.sh), which run_corgi_task.bash runs alongside the build
+const corgiMonitorEnv: Env = {
+    CORGI_API_URL: true,
+    PROCESSING_STATES: toBashCaseMatch([Status.QUEUED, Status.ASSIGNED, Status.PROCESSING]),
+    COMPLETED_STATES: toBashCaseMatch([Status.FAILED, Status.SUCCEEDED]),
+    ABORTED_STATES: toBashCaseMatch([Status.ABORTED])
 }
 
-const runWithStatusCheck = (env: KeyValue, resource: RESOURCES, step: Pipeline) => {
-    const reporter = reportToCorgi(resource)
-    const steps = [step]
-    /* istanbul ignore else */
-    if (!env.SKIP_TORPEDO_TASK) {
-        steps.push({
-            do: [
-                taskStatusCheck(env, {
-                    resource: resource,
-                    processingStates: [Status.QUEUED, Status.ASSIGNED, Status.PROCESSING],
-                    completedStates: [Status.FAILED, Status.SUCCEEDED],
-                    abortedStates: [Status.ABORTED]
-                })
-            ],
-            on_failure: reporter(Status.ABORTED, {
-                error_message: genericAbortMessage
-            })
-        })
-    }
-    return {
-        in_parallel: {
-            fail_fast: true,
-            steps
+const MONITOR_MARKER = '#<<MONITOR_SCRIPT>>'
+const BUILD_MARKER = '#<<BUILD_SCRIPT>>'
+
+// Concourse runs each task as one inline script (see toConcourseTask), so run_corgi_task.bash cannot call the other
+// scripts by path. Instead each of its marker lines is replaced by the text of that script.
+export const composeCorgiTaskScript = (wrapper: string, monitor: string, build: string) => {
+    for (const marker of [MONITOR_MARKER, BUILD_MARKER]) {
+        /* istanbul ignore if */
+        if (wrapper.split(marker).length !== 2) {
+            throw new Error(`BUG: expected exactly one '${marker}' line in the Corgi task wrapper`)
         }
     }
+    // Replacer functions so that '$' in the scripts is not treated as a replacement pattern
+    return wrapper.replace(MONITOR_MARKER, () => monitor).replace(BUILD_MARKER, () => build)
 }
+const readCorgiTaskScript = () => composeCorgiTaskScript(
+    readScript('script/run_corgi_task.bash'),
+    readScript('script/task_status_check.sh'),
+    readScript('script/run_task.bash')
+)
 
 export const wrapGenericCorgiJob = (env: KeyValue, jobName: string, resource: RESOURCES, step: Pipeline, extraArgs?: any) => {
     const report = reportToCorgi(resource)
@@ -270,7 +249,7 @@ export const wrapGenericCorgiJob = (env: KeyValue, jobName: string, resource: RE
                     error_message: genericErrorMessage
                 })
             },
-            runWithStatusCheck(env, resource, step)
+            step
         ],
         on_error: report(Status.FAILED, {
             error_message: genericErrorMessage
@@ -282,16 +261,18 @@ export const wrapGenericCorgiJob = (env: KeyValue, jobName: string, resource: RE
     }
 }
 
-  export const taskMaker = (env: KeyValue, step: Step) => toConcourseTask(env, step.name, step.inputs, [...step.outputs, IO.COMMON_LOG], { TASK_NAME: step.name, CODE_VERSION: true, ...step.env }, readScript('script/run_task.bash'))
-  
-
-type Settings = { 
-    queueBucket: string,
-    artifactsBucket: string,
-    codeVersion: string,
-    cloudfrontUrl: string,
-    isDev: boolean
-}
+// Corgi tasks run through run_corgi_task.bash so that the status monitor shares the task's container. Other pipelines
+// (webhosting) get run_task.bash only, because they have no Corgi job to monitor.
+export const taskMaker = (env: KeyValue, step: Step, monitorCorgiStatus = false) => toConcourseTask(
+    env,
+    step.name,
+    step.inputs,
+    [...step.outputs, IO.COMMON_LOG],
+    { TASK_NAME: step.name, CODE_VERSION: true, ...(monitorCorgiStatus ? corgiMonitorEnv : {}), ...step.env },
+    monitorCorgiStatus ? readCorgiTaskScript() : readScript('script/run_task.bash')
+)
+// SKIP_TORPEDO_TASK is used by the local pipeline to run without the status monitor
+export const corgiTaskMaker = (env: KeyValue, step: Step) => taskMaker(env, step, !env.SKIP_TORPEDO_TASK)
 
 const rand = (len: number) => Math.random().toString().substr(2, len)
 export const randId = rand(7)
@@ -334,6 +315,9 @@ export function loadEnv(pathToJson: string) {
 
 export function stepsToTasks(env: KeyValue, steps: Step[]): ConcourseTask[] {
     return steps.map(step => taskMaker(env, step))
+}
+export function corgiStepsToTasks(env: KeyValue, steps: Step[]): ConcourseTask[] {
+    return steps.map(step => corgiTaskMaker(env, step))
 }
 
 export type KeyValue = {
