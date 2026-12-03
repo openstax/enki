@@ -5,9 +5,6 @@ job_id=${CORGI_JOB_ID:?CORGI_JOB_ID is not set}
 response_file=$(mktemp)
 status_code_file=$(mktemp)
 subsequent_failures=0
-sleep_pid=''
-# Stop promptly, and take the sleep with us, so nothing is left holding the task's output open (see the sleep below)
-trap '[[ -z $sleep_pid ]] || kill "$sleep_pid" 2>/dev/null; exit 143' TERM
 while true; do
     # A failed request (timeout, connection error) must reach the retry logic below, not trip `set -e`
     curl --max-time 10 -w "%{http_code}" -o "$response_file" "$CORGI_API_URL/jobs/$job_id" > "$status_code_file" || true
@@ -44,12 +41,5 @@ while true; do
         sleep 1
         exit 1
     fi
-    # Not a plain `sleep 30`: run_corgi_task.bash kills this script when the build finishes. A plain sleep would be
-    # orphaned by that, still holding the task's stdout/stderr open for up to 30s (we suspect Concourse waits for those
-    # to close before the task finishes, but have not verified it). Bash also defers traps until a foreground command
-    # ends, so the sleep is a background job that `wait` can be interrupted from, letting the TERM trap kill it at once.
-    sleep 30 &
-    sleep_pid=$!
-    wait "$sleep_pid"
-    sleep_pid=''
+    sleep 30
 done

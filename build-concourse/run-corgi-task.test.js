@@ -48,6 +48,44 @@ test('fails the task when the monitor exits nonzero while the build is running',
     assert.ok(result.seconds < 4, `took ${result.seconds}s`)
 })
 
+const isAlive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+const waitUntilDead = (pid, seconds = 3) => {
+    for (let i = 0; i < seconds * 10 && isAlive(pid); i++) spawnSync('sleep', ['0.1'])
+    return !isAlive(pid)
+}
+const readPid = (dir, file) => parseInt(fs.readFileSync(path.join(dir, file), 'utf-8'), 10)
+
+test('stops everything the build started, not just its subshell, when the monitor fails the task', () => {
+    const result = runWrapper({
+        monitor: 'sleep 0.5; exit 1',
+        build: 'sleep 30 & echo $! > build_child_pid; wait',
+        ids: withId
+    })
+    assert.equal(result.status, 1)
+    assert.ok(waitUntilDead(readPid(result.dir, 'build_child_pid')), 'the build child is still running')
+})
+
+test('kills build processes that ignore TERM after a short grace period', () => {
+    const result = runWrapper({
+        monitor: 'sleep 0.5; exit 1',
+        build: 'trap "" TERM; sleep 30 & echo $! > build_child_pid; wait',
+        ids: withId
+    })
+    assert.equal(result.status, 1)
+    assert.ok(result.seconds < 8, `took ${result.seconds}s`)
+    assert.ok(waitUntilDead(readPid(result.dir, 'build_child_pid')), 'the build child is still running')
+})
+
+test('stops everything the monitor started when the build finishes first', () => {
+    const result = runWrapper({
+        monitor: 'sleep 30 & echo $! > monitor_child_pid; wait',
+        build: 'sleep 0.5; exit 0',
+        ids: withId
+    })
+    assert.equal(result.status, 0)
+    assert.ok(waitUntilDead(readPid(result.dir, 'monitor_child_pid')), 'the monitor child is still running')
+})
+
 test('keeps waiting for the build when the monitor exits cleanly first', () => {
     const ok = runWrapper({ monitor: 'exit 0', build: 'sleep 1; exit 0', ids: withId })
     assert.equal(ok.status, 0)

@@ -298,8 +298,12 @@ class TestOutAbortedJob:
             calls["updates"] += 1
             return {"id": id}
 
-        monkeypatch.setattr("corgi_concourse_resource.out.get_job", fake_get_job)
-        monkeypatch.setattr("corgi_concourse_resource.out.update_job", fake_update_job)
+        monkeypatch.setattr(
+            "corgi_concourse_resource.out.get_job", fake_get_job
+        )
+        monkeypatch.setattr(
+            "corgi_concourse_resource.out.update_job", fake_update_job
+        )
         result = out.out(src_path, make_stream(payload))
         return result, calls
 

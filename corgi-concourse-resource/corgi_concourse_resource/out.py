@@ -11,13 +11,18 @@ ABORTED = 6
 
 
 def _is_aborted_and_reporting_failure(api_root, id, data):
-    """Corgi does not lock terminal states. When a job is aborted (e.g. from the UI), the pipeline stops
-    the build, which makes the failure hooks report FAILED. Do not let that overwrite ABORTED."""
+    """Corgi does not lock terminal states. When a job is aborted
+    (e.g. from the UI), the pipeline stops the build, which makes the failure
+    hooks report FAILED. Do not let that overwrite ABORTED."""
     if str(data.get("status_id")) != str(FAILED):
         return False
     try:
-        current_status_id = (get_job(api_root, id).get("status") or {}).get("id")
-    except Exception as e:  # If the lookup fails, report as usual rather than swallow a real failure
+        current_status_id = (get_job(api_root, id).get("status") or {}).get(
+            "id"
+        )
+    except Exception as e:
+        # If the lookup fails, report as usual rather than swallow a real
+        # failure
         msg("Could not look up the current status of job id {}: {}", id, e)
         return False
     return str(current_status_id) == str(ABORTED)

@@ -14,9 +14,25 @@ done
 [[ $job_id_file ]] || { echo "Could not find the Corgi job id (looked for \$INPUT_SOURCE_DIR/id and \$IO_BOOK/job_id)"; exit 1; }
 export CORGI_JOB_ID="$(cat "$job_id_file")"
 
+# Job control gives each background job below its own process group, so stopping a job can stop everything it
+# started (build commands, sleeps, curl), not just its subshell. Otherwise those keep running, and keep the task's
+# stdout/stderr open, after this wrapper exits.
+set -m
+
 build_pid=''
+# Stop the build's whole process group: TERM, a short grace period, then KILL.
+# Falls back to the subshell alone if the group does not exist.
+stop_build() {
+    [[ -n $build_pid ]] || return 0
+    if ! kill -TERM -- "-$build_pid" 2>/dev/null; then
+        kill "$build_pid" 2>/dev/null || true
+        return 0
+    fi
+    sleep 2
+    kill -KILL -- "-$build_pid" 2>/dev/null || true
+}
 # The monitor sends USR1 when it exits nonzero. Exiting nonzero fails the Concourse task, which then cleans up its container
-trap 'echo "The Corgi status monitor asked this task to stop"; [[ -z $build_pid ]] || kill "$build_pid" 2>/dev/null || true; exit 1' USR1
+trap 'echo "The Corgi status monitor asked this task to stop"; stop_build; exit 1' USR1
 
 (
     trap '[[ $? -eq 0 ]] || kill -USR1 $$' EXIT
@@ -35,6 +51,6 @@ wait "$build_pid" || build_rc=$?
 
 # The build is done: ignore the monitor from here on and stop it
 trap '' USR1
-kill "$monitor_pid" 2>/dev/null || true
+kill -TERM -- "-$monitor_pid" 2>/dev/null || kill "$monitor_pid" 2>/dev/null || true
 wait "$monitor_pid" 2>/dev/null || true
 exit "$build_rc"
