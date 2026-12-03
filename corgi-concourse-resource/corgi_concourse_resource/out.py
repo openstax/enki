@@ -7,14 +7,18 @@ from .utils import msg
 
 # Corgi job status ids (see Status in build-concourse/util.ts)
 FAILED = 4
+SUCCEEDED = 5
 ABORTED = 6
+# Reporting these over an ABORTED job would overwrite the abort
+OVERWRITES_ABORT = (FAILED, SUCCEEDED)
 
 
-def _is_aborted_and_reporting_failure(api_root, id, data):
-    """Corgi does not lock terminal states. When a job is aborted
+def _is_overwriting_abort(api_root, id, data):
+    """Corgi lets one terminal state replace another. When a job is aborted
     (e.g. from the UI), the pipeline stops the build, which makes the failure
-    hooks report FAILED. Do not let that overwrite ABORTED."""
-    if str(data.get("status_id")) != str(FAILED):
+    hooks report FAILED, and a build that finishes just as the abort lands
+    reports SUCCEEDED. Neither should overwrite ABORTED."""
+    if str(data.get("status_id")) not in [str(s) for s in OVERWRITES_ABORT]:
         return False
     try:
         current_status_id = (get_job(api_root, id).get("status") or {}).get(
@@ -41,8 +45,12 @@ def out(src_path, in_stream):
     with open(os.path.join(src_path, id_path)) as infile:
         id = infile.read()
 
-    if _is_aborted_and_reporting_failure(input["source"]["api_root"], id, data):
-        msg("Job id {} is already aborted; not overwriting it with FAILED", id)
+    if _is_overwriting_abort(input["source"]["api_root"], id, data):
+        msg(
+            "Job id {} is already aborted; not overwriting it with status {}",
+            id,
+            data.get("status_id"),
+        )
         return {"version": {"id": id}}
 
     artifact_urls = data.get("artifact_urls")

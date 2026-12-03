@@ -307,20 +307,31 @@ class TestOutAbortedJob:
         result = out.out(src_path, make_stream(payload))
         return result, calls
 
-    def test_failed_does_not_overwrite_aborted(self, monkeypatch):
-        result, calls = self._run(monkeypatch, 4, 6)
+    @pytest.mark.parametrize("status_id", [4, 5])
+    def test_terminal_status_does_not_overwrite_aborted(
+        self, monkeypatch, status_id
+    ):
+        result, calls = self._run(monkeypatch, status_id, 6)
         assert result == {"version": {"id": "1"}}
         assert calls == {"lookups": 1, "updates": 0}
 
-    def test_failed_is_reported_when_not_aborted(self, monkeypatch):
-        _, calls = self._run(monkeypatch, 4, 3)
+    @pytest.mark.parametrize("status_id", [4, 5])
+    def test_terminal_status_is_reported_when_not_aborted(
+        self, monkeypatch, status_id
+    ):
+        _, calls = self._run(monkeypatch, status_id, 3)
         assert calls == {"lookups": 1, "updates": 1}
 
-    def test_failed_is_reported_when_the_lookup_fails(self, monkeypatch):
-        _, calls = self._run(monkeypatch, 4, 6, lookup_fails=True)
+    @pytest.mark.parametrize("status_id", [4, 5])
+    def test_terminal_status_is_reported_when_the_lookup_fails(
+        self, monkeypatch, status_id
+    ):
+        _, calls = self._run(monkeypatch, status_id, 6, lookup_fails=True)
         assert calls == {"lookups": 1, "updates": 1}
 
-    def test_other_statuses_are_reported_without_a_lookup(self, monkeypatch):
-        for status_id in (3, 5, 6):
-            _, calls = self._run(monkeypatch, status_id, 6)
-            assert calls == {"lookups": 0, "updates": 1}
+    @pytest.mark.parametrize("status_id", [2, 3, 6])
+    def test_other_statuses_are_reported_without_a_lookup(
+        self, monkeypatch, status_id
+    ):
+        _, calls = self._run(monkeypatch, status_id, 6)
+        assert calls == {"lookups": 0, "updates": 1}
