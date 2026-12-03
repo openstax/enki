@@ -2,8 +2,25 @@ import json
 import os
 import sys
 
-from .corgi_api import update_job
+from .corgi_api import get_job, update_job
 from .utils import msg
+
+# Corgi job status ids (see Status in build-concourse/util.ts)
+FAILED = 4
+ABORTED = 6
+
+
+def _is_aborted_and_reporting_failure(api_root, id, data):
+    """Corgi does not lock terminal states. When a job is aborted (e.g. from the UI), the pipeline stops
+    the build, which makes the failure hooks report FAILED. Do not let that overwrite ABORTED."""
+    if str(data.get("status_id")) != str(FAILED):
+        return False
+    try:
+        current_status_id = (get_job(api_root, id).get("status") or {}).get("id")
+    except Exception as e:  # If the lookup fails, report as usual rather than swallow a real failure
+        msg("Could not look up the current status of job id {}: {}", id, e)
+        return False
+    return str(current_status_id) == str(ABORTED)
 
 
 def out(src_path, in_stream):
@@ -18,6 +35,10 @@ def out(src_path, in_stream):
 
     with open(os.path.join(src_path, id_path)) as infile:
         id = infile.read()
+
+    if _is_aborted_and_reporting_failure(input["source"]["api_root"], id, data):
+        msg("Job id {} is already aborted; not overwriting it with FAILED", id)
+        return {"version": {"id": id}}
 
     artifact_urls = data.get("artifact_urls")
     if artifact_urls:
