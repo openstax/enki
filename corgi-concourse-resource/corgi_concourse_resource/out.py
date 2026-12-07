@@ -21,9 +21,7 @@ def _is_overwriting_abort(api_root, id, data):
     if str(data.get("status_id")) not in [str(s) for s in OVERWRITES_ABORT]:
         return False
     try:
-        current_status_id = (get_job(api_root, id).get("status") or {}).get(
-            "id"
-        )
+        current_status_id = get_job(api_root, id)["status"]["id"]
     except Exception as e:
         # If the lookup fails, report as usual rather than swallow a real
         # failure
