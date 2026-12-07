@@ -187,6 +187,7 @@ def run_out_and_capture_token(tmp_path, monkeypatch, source_token):
 
     monkeypatch.setattr(out, "msg", lambda *args, **kwargs: None)
     monkeypatch.setattr(out, "update_job", update_job)
+    monkeypatch.setattr(out, "get_job", lambda *a, **k: {"status": {"id": 1}})
     out.out(str(tmp_path), io.StringIO(json.dumps(payload)))
     return forwarded["github_token"]
 
