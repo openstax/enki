@@ -1,6 +1,8 @@
 from urllib.parse import urlencode
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from .utils import msg
 
@@ -14,18 +16,75 @@ def build_url(api_root, *args, **kwargs):
     return url
 
 
+class TimeoutHTTPAdapter(HTTPAdapter):
+    def __init__(self, *args, timeout=None, **kwargs):
+        self.timeout = timeout if timeout is not None else (5, 30)
+        super().__init__(*args, **kwargs)
+
+    def send(
+        self,
+        request,
+        stream=False,
+        timeout=None,
+        verify=True,
+        cert=None,
+        proxies=None,
+    ):
+        if timeout is None:
+            timeout = self.timeout
+        return super().send(
+            request,
+            stream=stream,
+            timeout=timeout,
+            verify=verify,
+            cert=cert,
+            proxies=proxies,
+        )
+
+
+def create_session(
+    total=5,
+    backoff_factor=1,
+    status_forcelist=None,
+    allowed_methods=None,
+    respect_retry_after_header=True,
+    timeout=None,
+) -> requests.Session:
+    if status_forcelist is None:
+        status_forcelist = [429, 500, 502, 503, 504]
+    if allowed_methods is None:
+        allowed_methods = ["GET", "HEAD", "OPTIONS"]
+    retry = Retry(
+        total=total,
+        backoff_factor=backoff_factor,
+        status_forcelist=status_forcelist,
+        allowed_methods=allowed_methods,
+        respect_retry_after_header=respect_retry_after_header,
+    )
+    session = requests.Session()
+    session.mount(
+        "https://", TimeoutHTTPAdapter(max_retries=retry, timeout=timeout)
+    )
+    session.mount(
+        "http://", TimeoutHTTPAdapter(max_retries=retry, timeout=timeout)
+    )
+    return session
+
+
 def get_jobs(api_root, **kwargs):
-    url = build_url(api_root, "jobs", "check", **kwargs)
-    response = requests.get(url)
-    msg(response.text)
-    return response.json()
+    with create_session() as session:
+        url = build_url(api_root, "jobs", "check", **kwargs)
+        response = session.get(url)
+        msg(response.text)
+        return response.json()
 
 
 def get_job(api_root, job_id):
-    url = build_url(api_root, "jobs", job_id)
-    response = requests.get(url)
-    msg(response.text)
-    return response.json()
+    with create_session() as session:
+        url = build_url(api_root, "jobs", job_id)
+        response = session.get(url)
+        msg(response.text)
+        return response.json()
 
 
 def update_job(api_root, job_id, data, github_token):
@@ -33,7 +92,7 @@ def update_job(api_root, job_id, data, github_token):
     if not isinstance(github_token, str) or not github_token.strip():
         raise ValueError("github_token must be a non-empty string")
     github_token = github_token.strip()
-    with requests.Session() as session:
+    with create_session() as session:
         login_url = build_url(api_root, "auth", "token-login")
         login_response = session.get(
             login_url,
