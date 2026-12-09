@@ -52,14 +52,16 @@ set +m
 # Check both jobs once a second. The parent watches the monitor directly (rather than the monitor signalling the
 # parent), so a monitor killed outright (e.g. SIGKILL from the OOM killer) is noticed instead of dying silently.
 # `wait -n` is not used: it misses a job that exited while this shell was not already waiting. `wait <pid>` always
-# returns a finished job's saved exit status.
+# returns a finished job's saved exit status. Each `wait` is guarded with `||` because Concourse runs tasks with `bash -e`.
 build_rc=''
 monitor_restarts=0
 while [[ -z $build_rc ]]; do
     if ! kill -0 "$build_pid" 2>/dev/null; then
-        wait "$build_pid"; build_rc=$?
+        build_rc=0
+        wait "$build_pid" || build_rc=$?
     elif [[ -n $monitor_pid ]] && ! kill -0 "$monitor_pid" 2>/dev/null; then
-        wait "$monitor_pid"; rc=$?
+        rc=0
+        wait "$monitor_pid" || rc=$?
         if (( rc == 0 )); then
             # The monitor saw a completed Corgi status; only the build is left
             monitor_pid=''
