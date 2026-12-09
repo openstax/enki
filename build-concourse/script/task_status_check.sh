@@ -10,9 +10,9 @@ while true; do
     curl --max-time 10 -w "%{http_code}" -o "$response_file" "$CORGI_API_URL/jobs/$job_id" > "$status_code_file" || true
     timestamp=$(date '+%H:%M:%S')
     status_code="$(cat "$status_code_file")"
-    if [[ "$status_code" = "200" ]]; then
+    # A response without a readable status id (malformed JSON, missing field) counts as a failed request
+    if [[ "$status_code" = "200" ]] && current_job_status_id=$(jq -er '.status.id' "$response_file" 2>/dev/null); then
         subsequent_failures=0
-        current_job_status_id=$(jq -r '.status.id' "$response_file")
         shopt -s extglob
         # The state lists are intentionally extglob patterns, e.g. @(1|2|3)
         # shellcheck disable=SC2254
@@ -37,9 +37,11 @@ while true; do
             ;;
         esac
     elif [[ "$((++subsequent_failures))" -gt "2" ]]; then
-        echo "$timestamp | Unable to check status code ('$status_code'), torpedoing the build"
+        echo "$timestamp | Unable to get the job status (HTTP '$status_code'), torpedoing the build"
         sleep 1
         exit 1
+    else
+        echo "$timestamp | Unable to get the job status (HTTP '$status_code'), retrying ($subsequent_failures/3)"
     fi
     sleep 30
 done
