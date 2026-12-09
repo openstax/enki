@@ -271,7 +271,7 @@ ENV RUBY_VERSION=3.2.2
 
 RUN curl -fsSL https://rvm.io/mpapis.asc | gpg --import - \
     && curl -fsSL https://rvm.io/pkuczynski.asc | gpg --import - \
-    && curl -fsSL https://get.rvm.io | bash -s stable \
+    && curl -fsSL https://raw.githubusercontent.com/rvm/rvm/1.29.12/binscripts/rvm-installer | bash -s stable \
     && bash -lc " \
         rvm requirements \
         && rvm install ${RUBY_VERSION} \
