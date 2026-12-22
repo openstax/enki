@@ -127,6 +127,18 @@
   </div>
 </xsl:template>
 
+<!-- Platform switches: keep the screen version in DOCX, dropping print-only
+     siblings. When the screen version is an iframe (which pandoc drops),
+     keep the print fallback (the link to the online version) instead. -->
+<xsl:template match="*[@data-type='switch']/*
+    [contains(concat(' ', @data-media, ' '), ' print ')]
+    [not(contains(concat(' ', @data-media, ' '), ' screen '))]
+    [../*[contains(concat(' ', @data-media, ' '), ' screen ')][not(self::h:iframe)]]"/>
+<xsl:template mode="grey" match="*[@data-type='switch']/*
+    [contains(concat(' ', @data-media, ' '), ' print ')]
+    [not(contains(concat(' ', @data-media, ' '), ' screen '))]
+    [../*[contains(concat(' ', @data-media, ' '), ' screen ')][not(self::h:iframe)]]"/>
+
 <xsl:template match="@*|node()" mode="grey">
   <xsl:copy>
     <xsl:apply-templates select="@*|node()" mode="grey"/>
