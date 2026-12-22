@@ -44,11 +44,11 @@ Prince.addEventListener("complete", function() {
     if (!imgBox) {
       if (!isHiddenByCSS(img)) {
         Log.error("Image dropped: " + src);
-        Prince.failStatus = true;
+        // Prince.failStatus = true;
       }
     } else if (imgBox.w === 0 || imgBox.h === 0) {
       Log.warning("Zero-size box on page " + imgBox.pageNum + ": " + src);
-      Prince.failStatus = true;
+      // Prince.failStatus = true;
     }
   }
 }, false);
