@@ -152,7 +152,8 @@ def _update_index(index_path, replacements):
             xml_declaration=False,
         )
         return temporary_index_path
-    return None
+    # Unreachable from optimize_images: every replacement comes from an <img>
+    return None  # pragma: no cover
 
 
 def optimize_images(
