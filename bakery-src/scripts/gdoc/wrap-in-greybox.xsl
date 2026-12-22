@@ -127,17 +127,17 @@
   </div>
 </xsl:template>
 
-<!-- Platform switches: keep the screen version in DOCX, dropping print-only
-     siblings. When the screen version is an iframe (which pandoc drops),
-     keep the print fallback (the link to the online version) instead. -->
+<!-- Platform switches: DOCX follows the print version. Drop screen-only
+     children (iframes, no-print tables) when a print-only sibling (e.g. the
+     link to the online version) is there to take their place. -->
 <xsl:template match="*[@data-type='switch']/*
-    [contains(concat(' ', @data-media, ' '), ' print ')]
-    [not(contains(concat(' ', @data-media, ' '), ' screen '))]
-    [../*[contains(concat(' ', @data-media, ' '), ' screen ')][not(self::h:iframe)]]"/>
+    [contains(concat(' ', @data-media, ' '), ' screen ')]
+    [not(contains(concat(' ', @data-media, ' '), ' print '))]
+    [../*[contains(concat(' ', @data-media, ' '), ' print ')][not(contains(concat(' ', @data-media, ' '), ' screen '))]]"/>
 <xsl:template mode="grey" match="*[@data-type='switch']/*
-    [contains(concat(' ', @data-media, ' '), ' print ')]
-    [not(contains(concat(' ', @data-media, ' '), ' screen '))]
-    [../*[contains(concat(' ', @data-media, ' '), ' screen ')][not(self::h:iframe)]]"/>
+    [contains(concat(' ', @data-media, ' '), ' screen ')]
+    [not(contains(concat(' ', @data-media, ' '), ' print '))]
+    [../*[contains(concat(' ', @data-media, ' '), ' print ')][not(contains(concat(' ', @data-media, ' '), ' screen '))]]"/>
 
 <xsl:template match="@*|node()" mode="grey">
   <xsl:copy>
