@@ -185,30 +185,22 @@ def save_linked_collection(output_path, doc):
 
 @timed
 def transform_rex_links(
-    doc, slug_by_uuid, page_slug_resolver, composite_page_slug_resolver
+    doc, book_uuid, book_slug, page_slug_resolver, composite_page_slug_resolver
 ):
     """
     Transform Rex links in an XHTML document.
 
+    Links point to the page in the book being linked (book_uuid/book_slug),
+    not the page's canonical book: in a bundle, pages shared between books
+    have a canonical-book-uuid that may name a different book.
+
     Assumptions:
-    - Each document contains exactly one book (canonical-book-uuid)
+    - Each document contains exactly one book
     - Page slugs stored by page id
     - Composite page slugs stored by generated title sequence id
     - Composite page ids are unique within a single book
 
     """
-    # TODO: If the plan to remove metadata elements ever happens, this query
-    # would probably become '//x:body/@canonical-book-uuid'
-    # Alternatively, we could get the book id from canonical_map using the
-    # first page's id. Then we don't need to query directly, but that approach
-    # may be less readable
-    book_uuid_search = doc.xpath(
-        '//*[@data-type="canonical-book-uuid"]/@data-value'
-    )
-    assert book_uuid_search, 'Could no find book uuid'
-    book_uuid = book_uuid_search[0]
-    book_slug = slug_by_uuid.get(book_uuid)
-    assert book_slug, f'Could not find slug for book: {book_uuid}'
     for node in doc.xpath(
         '//x:a[@data-needs-rex-link="true"]',
         namespaces={'x': 'http://www.w3.org/1999/xhtml'},
@@ -277,7 +269,8 @@ def transform_links(
         binders_by_book_uuid, page_slug_resolver,
     )
     transform_rex_links(
-        doc, slug_by_uuid, page_slug_resolver, composite_page_slug_resolver
+        doc, source_book_uuid, source_book_slug,
+        page_slug_resolver, composite_page_slug_resolver
     )
 
     # look up uuids for external module links
