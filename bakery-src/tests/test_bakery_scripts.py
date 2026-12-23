@@ -3557,6 +3557,116 @@ def test_link_single(tmp_path, mocker):
     assert check_links == expected_links
 
 
+def test_link_single_rex_links_use_source_book(tmp_path, mocker):
+    """Rex links point to the book being linked, even when its first page is
+    shared with (and canonical to) another book in the bundle"""
+    baked_dir = tmp_path / "baked-book-group"
+    baked_dir.mkdir()
+    baked_meta_dir = tmp_path / "baked-book-metadata-group"
+    baked_meta_dir.mkdir()
+    linked_xhtml = tmp_path / "book1.linked.xhtml"
+
+    book1_uuid = "1ba7e813-2d8a-4b73-87a1-876cfb5e7b58"
+    book2_uuid = "3c321f43-1da5-4c7b-91d1-abca2dd8ab8f"
+    shared_page = "9f049b16-15e9-4725-8c8b-4908a3e2be5e"
+    book1_page = "cffe96ff-cab6-453c-9996-ed6abe5d9b13"
+
+    def page(page_id, canonical_uuid, link_text=None):
+        link = (
+            f'<a data-check-rex-link="true" data-needs-rex-link="true">'
+            f'{link_text}</a>'
+            if link_text else ""
+        )
+        return f"""
+        <div data-type="page" id="{page_id}">
+        <div data-type="metadata" style="display: none;">
+        <h1 data-type="document-title" itemprop="name">Page</h1>
+        <span data-type="canonical-book-uuid" data-value="{canonical_uuid}"/>
+        </div>
+        {link}
+        </div>
+        """
+
+    def book(slug, uuid, page_ids, pages):
+        toc = "".join(
+            f'<li cnx-archive-uri="{page_id}@"><a href="">Page</a></li>'
+            for page_id in page_ids
+        )
+        return f"""
+        <html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+        <body itemscope="itemscope" itemtype="http://schema.org/Book">
+        <div data-type="metadata" style="display: none;">
+        <h1 data-type="document-title" itemprop="name">{slug}</h1>
+        <span data-type="slug" data-value="{slug}"></span>
+        <span data-type="cnx-archive-uri" data-value="{uuid}@version"></span>
+        </div>
+        <nav id="toc"><ol>{toc}</ol></nav>
+        {pages}
+        </body>
+        </html>
+        """
+
+    def meta(slug, uuid, page_slugs):
+        return {
+            f"{uuid}@version": {
+                "id": uuid,
+                "slug": slug,
+                "tree": {
+                    "id": f"{uuid}@version",
+                    "slug": slug,
+                    "contents": [
+                        {"id": f"{page_id}@", "slug": page_slug}
+                        for page_id, page_slug in page_slugs.items()
+                    ],
+                },
+            }
+        }
+
+    # GIVEN: book1's first page is shared with book2 and canonical to book2
+    (baked_dir / "book1.baked.xhtml").write_text(book(
+        "book1", book1_uuid, [shared_page, book1_page],
+        page(shared_page, book2_uuid, "SHARED")
+        + page(book1_page, book1_uuid, "OWN"),
+    ))
+    (baked_meta_dir / "book1.baked-metadata.json").write_text(json.dumps(
+        meta("book1", book1_uuid, {
+            shared_page: "book1-shared-page", book1_page: "book1-own-page",
+        })
+    ))
+    (baked_dir / "book2.baked.xhtml").write_text(book(
+        "book2", book2_uuid, [shared_page], page(shared_page, book2_uuid),
+    ))
+    (baked_meta_dir / "book2.baked-metadata.json").write_text(json.dumps(
+        meta("book2", book2_uuid, {shared_page: "book2-shared-page"})
+    ))
+
+    mocker.patch(
+        "sys.argv",
+        [
+            "",
+            str(baked_dir),
+            str(baked_meta_dir),
+            "book1",
+            str(linked_xhtml),
+            "testversion",
+        ],
+    )
+    # WHEN: book1 is linked
+    link_single.main()
+
+    # THEN: every rex link points to book1, including the shared page's
+    tree = etree.parse(str(linked_xhtml))
+    rex_links = tree.xpath(
+        '//x:a[@data-check-rex-link = "true"]',
+        namespaces={"x": "http://www.w3.org/1999/xhtml"},
+    )
+    assert [(link.text, link.get("href")) for link in rex_links] == [
+        ("SHARED", "http://openstax.org/books/book1/pages/book1-shared-page"),
+        ("OWN", "http://openstax.org/books/book1/pages/book1-own-page"),
+    ]
+    assert not tree.xpath('//*[@data-needs-rex-link]')
+
+
 def test_link_single_with_flag(tmp_path, mocker):
     """Test link-single script"""
     baked_dir = tmp_path / "baked-book-group"
